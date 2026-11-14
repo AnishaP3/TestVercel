@@ -1,0 +1,24 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "apps/api/Dockerfile",
+    "SUPABASE_JWT_SECRET": "",
+    "CORS_ORIGINS": "",
+    "WEB_BASE_URL": "",
+    "ADMIN_EMAILS": "",
+    "OPENAI_API_KEY": "",
+    "DLS_RESOURCE_TABLE_PATH": "",
+    "STRIPE_PUBLISHABLE_KEY": "",
+    "STRIPE_SECRET_KEY": "",
+    "HEALTH_ENDPOINT": "/api/v1/health",
+    "READINESS_ENDPOINT": "/api/v1/ready"
+  },
+  "deploy": {
+    "startCommand": "node apps/api/dist/server.mjs",
+    "healthcheckPath": "/api/v1/health",
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ON_FAILURE",
+    "restartPolicyMaxRetries": 5
+  }
+}

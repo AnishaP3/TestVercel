@@ -1,0 +1,32 @@
+{
+  "name": "smart-cricket",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SMART CRICKET — The Global Cricket Operating System (monorepo)",
+  "packageManager": "pnpm@11.1.1",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @smart-cricket/api --filter @smart-cricket/web dev",
+    "dev:web": "pnpm --filter @smart-cricket/web dev",
+    "dev:api": "pnpm --filter @smart-cricket/api dev",
+    "build": "pnpm -r --workspace-concurrency=1 build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "test": "pnpm -r test",
+    "test:e2e": "pnpm --filter @smart-cricket/web test:e2e",
+    "db:migrate": "pnpm --filter @smart-cricket/database migrate",
+    "db:seed": "pnpm --filter @smart-cricket/database seed",
+    "db:reset": "pnpm --filter @smart-cricket/database reset",
+    "db:local": "pnpm --filter @smart-cricket/database local",
+    "clean": "pnpm -r exec rm -rf dist .next .turbo node_modules/.cache"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  },
+  "dependencies": {
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "~2.58.0"
+  }
+}

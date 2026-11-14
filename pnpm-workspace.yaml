@@ -1,0 +1,32 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "database"
+
+# pnpm settings (pnpm ≥ 10 reads these from pnpm-workspace.yaml)
+verifyDepsBeforeRun: false
+confirmModulesPurge: false
+autoInstallPeers: true
+strictPeerDependencies: false
+managePackageManagerVersions: false
+
+# Native/post-install build scripts explicitly allowed
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - "@tailwindcss/oxide"
+  - embedded-postgres
+  - "@embedded-postgres/darwin-arm64"
+  - "@embedded-postgres/darwin-x64"
+  - "@embedded-postgres/linux-x64"
+  - "@embedded-postgres/linux-arm64"
+allowBuilds:
+  esbuild: true
+  sharp: true
+  "@tailwindcss/oxide": true
+  embedded-postgres: true
+  "@embedded-postgres/darwin-arm64": true
+  "@embedded-postgres/darwin-x64": true
+  "@embedded-postgres/linux-x64": true
+  "@embedded-postgres/linux-arm64": true
+  '@embedded-postgres/windows-x64': set this to true or false
