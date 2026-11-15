@@ -15,6 +15,8 @@ export function createSupabaseAuthClient(): AuthClient {
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anon) throw new Error("NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY are required for the Supabase auth provider.");
   const supabase: SupabaseClient = createClient(url, anon, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+  console.log("SUPABASE_URL = ", process.env.NEXT_PUBLIC_SUPABASE_URL);
+  console.log("API_URL = ", process.env.NEXT_PUBLIC_API_URL);
   const listeners = new Set<() => void>();
 
   const mirrorCookie = (token: string | null, expiresAt?: number) => {

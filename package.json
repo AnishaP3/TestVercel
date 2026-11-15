@@ -5,7 +5,7 @@
   "description": "SMART CRICKET — The Global Cricket Operating System (monorepo)",
   "packageManager": "pnpm@11.1.1",
   "engines": {
-    "node": "26.0.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
     "dev": "pnpm --parallel --filter @smart-cricket/api --filter @smart-cricket/web dev",
