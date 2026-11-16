@@ -40,7 +40,10 @@ export function createApp(ctx: AppContext): Express {
     cors({
       origin(origin, cb) {
         const allowed = corsOrigins(ctx.env);
+        console.log("Request Origin: ", origin);
+        console.log("Allowed Origin: ", allowed);
         if (!origin || allowed.includes("*") || allowed.includes(origin)) return cb(null, true);
+        console.log("CORS didn't match");
         return cb(new Error(`Origin ${origin} is not allowed by CORS`));
       },
       credentials: true,

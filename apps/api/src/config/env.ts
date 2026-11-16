@@ -76,6 +76,7 @@ export function resetEnvCache(): void {
 }
 
 export function corsOrigins(env: Env): string[] {
+  console.log("env.cors_origin:", env.CORS_ORIGINS);
   return env.CORS_ORIGINS.split(",").map((s) => s.trim()).filter(Boolean);
 }
 

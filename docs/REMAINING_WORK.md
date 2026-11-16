@@ -19,7 +19,7 @@ What’s left after the localhost build. Pick a row, put your name in **Owner**,
 | 3 | Turn on Supabase Auth (e-mail) → set web + API env vars → test register / login / reset | done (login verified; set Site URL redirects in dashboard) | ✅ |
 | 4 | Create the 7 Storage buckets (see below) → test avatar + team-logo upload | done (buckets created; upload UI still to smoke-test) | ✅ |
 | 5 | Deploy web (Vercel) + API (Railway) → `/api/v1/ready` green on staging | Anisha | ✅ |
-| 6 | Add `/terms` and `/privacy` pages; link them from register |  | ☐ |
+| 6 | Add `/terms` and `/privacy` pages; link them from register |  |  |
 | 7 | Add rate limits on auth + scoring APIs; review security headers | | ☐ |
 | 8 | Turn on backups; add error tracking (e.g. Sentry); alert on 5xx | | ☐ |
 
