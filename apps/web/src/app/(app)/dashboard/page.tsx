@@ -40,12 +40,20 @@ export default function DashboardPage() {
   const actions = QUICK_ACTIONS.filter((a) => !a.roles || a.roles.some((r) => roles.includes(r)));
 
     const profileHref = !user
-    ? "/players" : roles.includes("player") ? `/players/${user.id}`
-      : roles.includes("sponsor") ? "/sponsorship/profile" : roles.includes("analyst")
-        ? "/analysts/me" : roles.includes("umpire") || roles.includes("scorer") || roles.includes("official")
-          ? "/officials/me" : roles.includes("club_association") || roles.includes("coach_academy")
-            ? "/organisations" : roles.includes("administrator")
-              ? "/admin" : "/settings";
+      ? "/players"
+      : roles.includes("player")
+        ? `/players/${user.id}`
+        : roles.includes("sponsor")
+          ? "/sponsorship/profile"
+          : roles.includes("analyst")
+            ? "/analysts/me"
+            : roles.includes("umpire_scorer") || roles.includes("umpire") || roles.includes("scorer") || roles.includes("official")
+              ? "/officials/me"
+              : roles.includes("club_association") || roles.includes("coach_academy")
+                ? "/organisations"
+                : roles.includes("administrator")
+                  ? "/admin"
+                  : "/settings";
 
   const respondTeamInvite = async (id: string, accept: boolean) => {
     try {
