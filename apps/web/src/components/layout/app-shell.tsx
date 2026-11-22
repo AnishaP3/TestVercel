@@ -65,7 +65,16 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 function UserMenu() {
   const { user, signOut } = useAuth();
   const router = useRouter();
+
   if (!user) return null;
+  const roles = user.roles ?? [];
+  const profileHref = roles.includes("player") ? `/players/${user.id}`: roles.includes("sponsor")
+    ? "/sponsorship/profile" : roles.includes("analyst")
+    ? "/analysts/me" : roles.includes("umpire_scorer")
+    ? "/officials/me" : roles.includes("club_association") || roles.includes("coach_academy")
+    ? "/organisations" : roles.includes("administrator")
+    ? "/admin" : "/settings";
+
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
@@ -90,7 +99,8 @@ function UserMenu() {
           </div>
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
           <DropdownMenu.Item asChild>
-            <Link href={`/players/${user.id}`} className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none hover:bg-accent focus:bg-accent">
+            {/* <Link href={`/players/${user.id}`} className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none hover:bg-accent focus:bg-accent"> */}
+            <Link href={profileHref} className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none hover:bg-accent focus:bg-accent">
               <User className="size-4" /> My profile
             </Link>
           </DropdownMenu.Item>

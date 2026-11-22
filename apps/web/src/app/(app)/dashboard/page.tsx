@@ -39,6 +39,14 @@ export default function DashboardPage() {
   const history = useApi<PerformancePoint[]>(user ? `/players/${user.id}/matches` : null, { query: { pageSize: 12 } });
   const actions = QUICK_ACTIONS.filter((a) => !a.roles || a.roles.some((r) => roles.includes(r)));
 
+    const profileHref = !user
+    ? "/players" : roles.includes("player") ? `/players/${user.id}`
+      : roles.includes("sponsor") ? "/sponsorship/profile" : roles.includes("analyst")
+        ? "/analysts/me" : roles.includes("umpire") || roles.includes("scorer") || roles.includes("official")
+          ? "/officials/me" : roles.includes("club_association") || roles.includes("coach_academy")
+            ? "/organisations" : roles.includes("administrator")
+              ? "/admin" : "/settings";
+
   const respondTeamInvite = async (id: string, accept: boolean) => {
     try {
       await api.post(`/invitations/${id}/respond`, { decision: accept ? "accepted" : "declined" });
@@ -84,7 +92,10 @@ export default function DashboardPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline" size="sm">
-              <Link href={user ? `/players/${user.id}` : "/players"}>
+              {/* <Link href={user ? `/players/${user.id}` : "/players"}> */}
+                  {/* <UserCircle2 /> My profile
+              </Link> */}
+              <Link href={profileHref}>
                 <UserCircle2 /> My profile
               </Link>
             </Button>
