@@ -495,6 +495,87 @@ export function teamsRouter(ctx: AppContext): Router {
     },
   });
 
+  /* ───────────── Team page Trend Charts ───────────── */
+  route(r, ctx, {
+    method: "get",
+    path: "/teams/:id/analytics",
+    summary: "The team's last 10 completed matches and current team player totals",
+    tags: ["Teams"],
+    auth: "none",
+    params: IdParams,
+    handler: async ({ params }) => {
+      const [trend, players] = await Promise.all([
+        many<{
+          matchId: string;
+          matchDate: string;
+          opponentName: string;
+          result: string;
+          battingRuns: number;
+          wicketsTaken: number;
+        }>(
+          ctx.pool,
+          `select recent.match_id, recent.match_date, recent.opponent_name, recent.result, recent.batting_runs, recent.wickets_taken
+             from (
+               select m.id as match_id,
+                      m.scheduled_at as match_date,
+                      case when m.team_a_id = $1 then tb.name else ta.name end as opponent_name,
+                      case
+                        when m.winner_team_id = $1 then 'win'
+                        when m.winner_team_id is not null then 'loss'
+                        when m.result_type in ('tie', 'draw') then 'tie'
+                        else 'no_result'
+                      end as result,
+                      coalesce(perf.batting_runs, 0)::int as batting_runs,
+                      coalesce(perf.wickets_taken, 0)::int as wickets_taken
+                 from public.matches m
+                 join public.teams ta on ta.id = m.team_a_id
+                 join public.teams tb on tb.id = m.team_b_id
+                 left join lateral (
+                   select sum(p.runs)::int as batting_runs, sum(p.wickets)::int as wickets_taken
+                     from public.player_match_performances p
+                    where p.match_id = m.id and p.team_id = $1
+                 ) perf on true
+                where (m.team_a_id = $1 or m.team_b_id = $1) and m.status = 'completed'
+                order by coalesce(m.completed_at, m.scheduled_at) desc, m.id desc
+                limit 10
+             ) recent
+            order by recent.match_date asc, recent.match_id asc`,
+          [params.id],
+        ),
+        many<{
+          userId: string;
+          fullName: string;
+          playingRole: string | null;
+          matchesPlayed: number;
+          runs: number;
+          wickets: number;
+          catches: number;
+        }>(
+          ctx.pool,
+          `select tm.user_id, u.full_name, tm.playing_role,
+                  coalesce(perf.matches_played, 0)::int as matches_played,
+                  coalesce(perf.runs, 0)::int as runs,
+                  coalesce(perf.wickets, 0)::int as wickets,
+                  coalesce(perf.catches, 0)::int as catches
+             from public.team_members tm
+             join public.users u on u.id = tm.user_id
+             left join (
+               select p.player_id, count(distinct p.match_id)::int as matches_played,
+                      sum(p.runs)::int as runs, sum(p.wickets)::int as wickets, sum(p.catches)::int as catches
+                 from public.player_match_performances p
+                 join public.matches m on m.id = p.match_id
+                where p.team_id = $1 and m.status = 'completed'
+                group by p.player_id
+             ) perf on perf.player_id = tm.user_id
+            where tm.team_id = $1 and tm.status = 'active'
+            order by u.full_name`,
+          [params.id],
+        ),
+      ]);
+      return { trend, players };
+    },
+  });
+
   return r;
 }
 
