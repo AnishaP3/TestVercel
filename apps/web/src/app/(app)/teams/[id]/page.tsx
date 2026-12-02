@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { MATCH_FORMAT_LABELS, PlayingRole, type MatchFormat, type TeamStats } from "@smart-cricket/types";
-import { CalendarClock, MapPin, Megaphone, Settings2, Shield, Trophy, UserPlus, Users } from "lucide-react";
+import { BarChart3, CalendarClock, MapPin, Megaphone, Settings2, Shield, Trophy, UserPlus, Users } from "lucide-react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import { Badge, DemoBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -21,7 +22,7 @@ import { useAuth } from "@/lib/auth/context";
 import { useApi } from "@/lib/hooks";
 import { api, errorMessage } from "@/lib/api";
 import type { MatchCard as MatchCardData, TeamCard } from "@/lib/types";
-import { formatDateTime, humanize, relativeTime } from "@/lib/utils";
+import { formatDate, formatDateTime, humanize, relativeTime } from "@/lib/utils";
 
 export interface TeamMember {
   teamId: string;
@@ -64,6 +65,30 @@ interface Announcement {
   createdAt: string;
 }
 
+interface TeamTrendRow {
+  matchId: string;
+  matchDate: string;
+  opponentName: string;
+  result: "win" | "loss" | "tie" | "no_result";
+  battingRuns: number;
+  wicketsTaken: number;
+}
+
+interface TeamPlayerStat {
+  userId: string;
+  fullName: string;
+  playingRole: string | null;
+  matchesPlayed: number;
+  runs: number;
+  wickets: number;
+  catches: number;
+}
+
+interface TeamAnalytics {
+  trend: TeamTrendRow[];
+  players: TeamPlayerStat[];
+}
+
 export const MANAGER_ROLES = ["owner", "captain", "vice_captain", "manager"];
 
 function FormDots({ form }: { form: TeamStats["recentForm"] }) {
@@ -86,6 +111,7 @@ export default function TeamPage() {
   const t = team.data;
   const isMember = Boolean(t?.viewerMembership && t.viewerMembership.status === "active");
   const isManager = Boolean(t?.viewerMembership && MANAGER_ROLES.includes(t.viewerMembership.role));
+  const analytics = useApi<TeamAnalytics>(`/teams/${id}/analytics`);
   const announcements = useApi<Announcement[]>(isMember ? `/teams/${id}/announcements` : null);
   const [joinOpen, setJoinOpen] = React.useState(false);
   const [joinMsg, setJoinMsg] = React.useState("");
@@ -205,6 +231,9 @@ export default function TeamPage() {
           <TabsTrigger value="squad">
             <Users className="size-4" /> Squad ({t.members.length})
           </TabsTrigger>
+          <TabsTrigger value="analytics">
+            <BarChart3 className="size-4" /> Analytics
+          </TabsTrigger>
           <TabsTrigger value="fixtures">
             <CalendarClock className="size-4" /> Fixtures ({t.upcomingMatches.length})
           </TabsTrigger>
@@ -276,6 +305,104 @@ export default function TeamPage() {
               </TableBody>
             </Table>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="analytics" className="mt-4">
+          {analytics.loading && !analytics.data ? <ListSkeleton rows={3} /> : null}
+          {analytics.error ? <ErrorState message={analytics.error} retry={analytics.refetch} /> : null}
+          {analytics.data ? (
+            analytics.data.trend.length || analytics.data.players.length ? (
+              <div className="grid gap-4 lg:grid-cols-2">
+                {analytics.data.trend.length ? (
+                  <>
+                    <Card>
+                      <div className="p-5 pb-2">
+                        <h2 className="font-semibold">Team runs in recent matches</h2>
+                        <p className="mt-1 text-xs text-muted-foreground">Last {analytics.data.trend.length} completed matches</p>
+                      </div>
+                      <div className="h-64 px-2 pb-4">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1, date: formatDate(row.matchDate) }))}>
+                            <CartesianGrid stroke="oklch(1 0 0 / 8%)" vertical={false} />
+                            <XAxis dataKey="index" tick={{ fontSize: 11 }} stroke="currentColor" />
+                            <YAxis tick={{ fontSize: 11 }} stroke="currentColor" width={36} />
+                            <ChartTooltip
+                              contentStyle={{ background: "oklch(0.2 0.02 250)", border: "1px solid oklch(1 0 0 / 12%)", borderRadius: 8, fontSize: 12 }}
+                              labelFormatter={(_, payload) => {
+                                const row = payload?.[0]?.payload as TeamTrendRow & { date: string } | undefined;
+                                return row ? `${row.opponentName} · ${row.date}` : "";
+                              }}
+                            />
+                            <Bar dataKey="battingRuns" name="Runs" fill="var(--primary)" radius={[4, 4, 0, 0]} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </Card>
+                    <Card>
+                      <div className="p-5 pb-2">
+                        <h2 className="font-semibold">Wickets in recent matches</h2>
+                        <p className="mt-1 text-xs text-muted-foreground">Team wickets taken, oldest to newest</p>
+                      </div>
+                      <div className="h-64 px-2 pb-4">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <LineChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1 }))}>
+                            <CartesianGrid stroke="oklch(1 0 0 / 8%)" vertical={false} />
+                            <XAxis dataKey="index" tick={{ fontSize: 11 }} stroke="currentColor" />
+                            <YAxis tick={{ fontSize: 11 }} stroke="currentColor" width={36} />
+                            <ChartTooltip
+                              contentStyle={{ background: "oklch(0.2 0.02 250)", border: "1px solid oklch(1 0 0 / 12%)", borderRadius: 8, fontSize: 12 }}
+                              labelFormatter={(_, payload) => {
+                                const row = payload?.[0]?.payload as TeamTrendRow | undefined;
+                                return row ? `${row.opponentName} · ${formatDate(row.matchDate)}` : "";
+                              }}
+                            />
+                            <Line type="monotone" dataKey="wicketsTaken" name="Wickets" stroke="var(--gold)" strokeWidth={2} dot={{ r: 3, fill: "var(--gold)" }} />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </Card>
+                  </>
+                ) : null}
+
+                {analytics.data.players.length ? (
+                  <Card className="lg:col-span-2">
+                    <div className="p-5 pb-3">
+                      <h2 className="font-semibold">Player totals</h2>
+                      <p className="mt-1 text-xs text-muted-foreground">Completed-match performance totals for active squad members</p>
+                    </div>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Player</TableHead>
+                          <TableHead>Playing role</TableHead>
+                          <TableHead className="text-right">Matches</TableHead>
+                          <TableHead className="text-right">Runs</TableHead>
+                          <TableHead className="text-right">Wickets</TableHead>
+                          <TableHead className="text-right">Catches</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {[...analytics.data.players].sort((a, b) => (b.runs + b.wickets) - (a.runs + a.wickets)).map((player) => (
+                          <TableRow key={player.userId}>
+                            <TableCell>
+                              <Link href={`/players/${player.userId}`} className="font-medium hover:underline">{player.fullName}</Link>
+                            </TableCell>
+                            <TableCell className="text-muted-foreground">{player.playingRole ? humanize(player.playingRole) : "—"}</TableCell>
+                            <TableCell className="text-right tabular-nums">{player.matchesPlayed}</TableCell>
+                            <TableCell className="text-right tabular-nums">{player.runs}</TableCell>
+                            <TableCell className="text-right tabular-nums">{player.wickets}</TableCell>
+                            <TableCell className="text-right tabular-nums">{player.catches}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </Card>
+                ) : null}
+              </div>
+            ) : (
+              <EmptyState icon={BarChart3} title="No team analytics yet" description="Trends and player totals appear after matches are completed and scored." />
+            )
+          ) : null}
         </TabsContent>
 
         <TabsContent value="fixtures" className="mt-4">

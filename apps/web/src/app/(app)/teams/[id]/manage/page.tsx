@@ -2,60 +2,52 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { MATCH_FORMAT_LABELS, PlayingRole, type MatchFormat, type TeamStats } from "@smart-cricket/types";
-import { BarChart3, CalendarClock, MapPin, Megaphone, Settings2, Shield, Trophy, UserPlus, Users } from "lucide-react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
-import { Badge, DemoBadge } from "@/components/ui/badge";
+import { PlayingRole, TeamMemberRole } from "@smart-cricket/types";
+import { AlertTriangle, Check, Mail, Megaphone, Search, Settings2, Trash2, UserPlus, Users, X } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Textarea, NativeSelect } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Input, Textarea, NativeSelect } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
-import { Avatar } from "@/components/ui/misc";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Avatar, Checkbox } from "@/components/ui/misc";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { EmptyState, ErrorState, ListSkeleton, StatTile } from "@/components/shared/states";
-import { MatchCard } from "@/components/cricket/match-card";
+import { EmptyState, ErrorState, ListSkeleton, Notice, PageHeader } from "@/components/shared/states";
+import { TeamForm } from "@/components/forms/team-form";
 import { useAuth } from "@/lib/auth/context";
-import { useApi } from "@/lib/hooks";
+import { useApi, useDebounced } from "@/lib/hooks";
 import { api, errorMessage } from "@/lib/api";
-import type { MatchCard as MatchCardData, TeamCard } from "@/lib/types";
-import { formatDate, formatDateTime, humanize, relativeTime } from "@/lib/utils";
+import type { PlayerSummary } from "@/lib/types";
+import { humanize, relativeTime } from "@/lib/utils";
+import { MANAGER_ROLES, type TeamDetail, type TeamMember } from "../page";
 
-export interface TeamMember {
-  teamId: string;
-  userId: string;
+interface Invitation {
+  id: string;
+  invitedUserId: string | null;
+  invitedEmail: string | null;
+  invitedName: string | null;
+  invitedByName: string;
   role: string;
   playingRole: string | null;
-  jerseyNumber: number | null;
-  availability: string;
-  isAvailableNextMatch: boolean | null;
   status: string;
-  joinedAt: string;
+  expiresAt: string;
+  createdAt: string;
+  token: string;
+}
+interface JoinRequest {
+  id: string;
+  userId: string;
   fullName: string;
   avatarUrl: string | null;
   city: string | null;
-  displayName: string | null;
   primaryRole: string | null;
-  battingStyle: string | null;
-  bowlingStyle: string | null;
   skillLevel: string | null;
   careerRating: number | string | null;
+  playingRole: string | null;
+  message: string | null;
+  createdAt: string;
 }
-
-export interface TeamDetail extends TeamCard {
-  members: TeamMember[];
-  upcomingMatches: MatchCardData[];
-  recentMatches: MatchCardData[];
-  stats: TeamStats;
-  viewerMembership: { role: string; status: string } | null;
-  viceCaptainUserId?: string | null;
-  /** Opposition-submitted sportsmanship ratings from completed matches (null until at least one is recorded). */
-  sportsmanship?: { average: number | null; count: number };
-}
-
 interface Announcement {
   id: string;
   title: string;
@@ -65,442 +57,443 @@ interface Announcement {
   createdAt: string;
 }
 
-interface TeamTrendRow {
-  matchId: string;
-  matchDate: string;
-  opponentName: string;
-  result: "win" | "loss" | "tie" | "no_result";
-  battingRuns: number;
-  wicketsTaken: number;
-}
+function InvitePanel({ teamId, onDone }: { teamId: string; onDone: () => void }) {
+  const [mode, setMode] = React.useState<"search" | "email">("search");
+  const [q, setQ] = React.useState("");
+  const dq = useDebounced(q, 300);
+  const results = useApi<PlayerSummary[]>(mode === "search" && dq.length >= 2 ? "/players" : null, { query: { q: dq, pageSize: 8 } });
+  const [email, setEmail] = React.useState("");
+  const [role, setRole] = React.useState<string>("player");
+  const [playingRole, setPlayingRole] = React.useState("");
+  const [message, setMessage] = React.useState("");
+  const [busy, setBusy] = React.useState<string | null>(null);
 
-interface TeamPlayerStat {
-  userId: string;
-  fullName: string;
-  playingRole: string | null;
-  matchesPlayed: number;
-  runs: number;
-  wickets: number;
-  catches: number;
-}
-
-interface TeamAnalytics {
-  trend: TeamTrendRow[];
-  players: TeamPlayerStat[];
-}
-
-export const MANAGER_ROLES = ["owner", "captain", "vice_captain", "manager"];
-
-function FormDots({ form }: { form: TeamStats["recentForm"] }) {
-  if (!form.length) return <span className="text-xs text-muted-foreground">No results yet</span>;
-  return (
-    <span className="flex gap-1" aria-label={`Recent form ${form.join(" ")}`}>
-      {form.map((r, i) => (
-        <span key={i} className={`flex size-6 items-center justify-center rounded-md text-[11px] font-bold ${r === "W" ? "bg-primary/20 text-primary" : r === "L" ? "bg-red-500/15 text-red-300" : "bg-muted text-muted-foreground"}`}>
-          {r}
-        </span>
-      ))}
-    </span>
-  );
-}
-
-export default function TeamPage() {
-  const { id } = useParams<{ id: string }>();
-  const { user } = useAuth();
-  const team = useApi<TeamDetail>(`/teams/${id}`);
-  const t = team.data;
-  const isMember = Boolean(t?.viewerMembership && t.viewerMembership.status === "active");
-  const isManager = Boolean(t?.viewerMembership && MANAGER_ROLES.includes(t.viewerMembership.role));
-  const analytics = useApi<TeamAnalytics>(`/teams/${id}/analytics`);
-  const announcements = useApi<Announcement[]>(isMember ? `/teams/${id}/announcements` : null);
-  const [joinOpen, setJoinOpen] = React.useState(false);
-  const [joinMsg, setJoinMsg] = React.useState("");
-  const [joinRole, setJoinRole] = React.useState<string>("");
-  const [busy, setBusy] = React.useState(false);
-
-  const requestJoin = async () => {
-    setBusy(true);
+  const invite = async (target: { userId?: string; email?: string }, label: string) => {
+    setBusy(target.userId ?? target.email ?? "x");
     try {
-      await api.post(`/teams/${id}/join-requests`, { message: joinMsg || undefined, playingRole: joinRole || undefined });
-      toast.success("Request sent to the team's managers");
-      setJoinOpen(false);
+      await api.post(`/teams/${teamId}/invitations`, { ...target, role, playingRole: playingRole || undefined, message: message || undefined });
+      toast.success(`Invitation sent to ${label}`);
+      setEmail("");
+      onDone();
     } catch (err) {
       toast.error(errorMessage(err));
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
-
-  const leave = async () => {
-    if (!user || !confirm("Leave this team?")) return;
-    try {
-      await api.delete(`/teams/${id}/members/${user.id}`);
-      toast.success("You left the team");
-      void team.refetch();
-    } catch (err) {
-      toast.error(errorMessage(err));
-    }
-  };
-
-  if (team.error) return <ErrorState message={team.error} retry={team.refetch} />;
-  if (!t) return <ListSkeleton rows={5} />;
-
-  const captain = t.members.find((m) => m.role === "captain" || m.userId === t.captainUserId);
-  const vice = t.members.find((m) => m.role === "vice_captain");
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="absolute inset-x-0 top-0 h-24 opacity-40" style={{ background: `linear-gradient(135deg, ${t.primaryColor ?? "var(--primary)"}, transparent 70%)` }} />
-        <div className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
-          <div className="flex items-end gap-4">
-            <Avatar name={t.shortName ?? t.name} src={t.logoUrl} size="xl" />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{t.name}</h1>
-                {t.shortName ? <Badge variant="outline">{t.shortName}</Badge> : null}
-                {t.isDemo ? <DemoBadge /> : null}
-                {t.isVerified ? <Badge variant="success">Verified</Badge> : null}
-                {t.isRecruiting ? <Badge variant="gold">Recruiting</Badge> : null}
-                {!t.isActive ? <Badge variant="destructive">Inactive</Badge> : null}
-              </div>
-              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                <span className="inline-flex items-center gap-1">
-                  <MapPin className="size-3.5" /> {[t.city, t.state, t.country].filter(Boolean).join(", ")}
-                </span>
-                <span>{MATCH_FORMAT_LABELS[t.preferredFormat as MatchFormat] ?? t.preferredFormat}</span>
-                <span>{humanize(t.skillLevel)}</span>
-                {t.homeGroundName ? <span>Home: {t.homeGroundName}</span> : null}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {isManager ? (
-              <Button asChild variant="secondary">
-                <Link href={`/teams/${t.id}/manage`}>
-                  <Settings2 /> Manage
-                </Link>
-              </Button>
-            ) : null}
-            {isManager ? (
-              <Button asChild>
-                <Link href={`/matches/new?teamA=${t.id}`}>
-                  <CalendarClock /> Schedule match
-                </Link>
-              </Button>
-            ) : null}
-            {user && !isMember ? (
-              <Button onClick={() => setJoinOpen(true)}>
-                <UserPlus /> Ask to join
-              </Button>
-            ) : null}
-            {!user ? (
-              <Button asChild>
-                <Link href={`/auth/login?next=/teams/${t.id}`}>Sign in to join</Link>
-              </Button>
-            ) : null}
-            {isMember && t.viewerMembership?.role !== "owner" ? (
-              <Button variant="ghost" onClick={leave}>
-                Leave team
-              </Button>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      {t.description ? <p className="max-w-3xl text-sm text-muted-foreground">{t.description}</p> : null}
-
-      {/* Record */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-        <StatTile label="Matches" value={t.stats.matches} />
-        <StatTile label="Won" value={t.stats.wins} accent="primary" hint={t.stats.winPercentage !== null ? `${t.stats.winPercentage.toFixed(0)}% win rate` : undefined} />
-        <StatTile label="Lost" value={t.stats.losses} hint={t.stats.ties || t.stats.noResults ? `${t.stats.ties} tied · ${t.stats.noResults} N/R` : undefined} />
-        <StatTile label="Runs scored" value={t.stats.totalRuns} />
-        <StatTile label="Wickets taken" value={t.stats.totalWicketsTaken} hint={`${t.stats.totalCatches} ct · ${t.stats.totalRunOuts} RO · ${t.stats.totalStumpings} st`} />
-        <StatTile label="Form" value={<FormDots form={t.stats.recentForm} />} />
-        <StatTile
-          label="Sportsmanship"
-          value={t.sportsmanship?.average !== null && t.sportsmanship?.average !== undefined ? `${t.sportsmanship.average.toFixed(1)} / 5` : "—"}
-          hint={t.sportsmanship?.count ? `${t.sportsmanship.count} opposition rating${t.sportsmanship.count === 1 ? "" : "s"}` : "No opposition ratings yet"}
-        />
-      </div>
-
-      <Tabs defaultValue="squad">
-        <TabsList>
-          <TabsTrigger value="squad">
-            <Users className="size-4" /> Squad ({t.members.length})
-          </TabsTrigger>
-          <TabsTrigger value="analytics">
-            <BarChart3 className="size-4" /> Analytics
-          </TabsTrigger>
-          <TabsTrigger value="fixtures">
-            <CalendarClock className="size-4" /> Fixtures ({t.upcomingMatches.length})
-          </TabsTrigger>
-          <TabsTrigger value="results">
-            <Trophy className="size-4" /> Results ({t.recentMatches.length})
-          </TabsTrigger>
-          {isMember ? (
-            <TabsTrigger value="announcements">
-              <Megaphone className="size-4" /> Announcements
-            </TabsTrigger>
-          ) : null}
-        </TabsList>
-
-        <TabsContent value="squad" className="mt-4">
-          <div className="mb-3 flex flex-wrap gap-2 text-sm text-muted-foreground">
-            {captain ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1">
-                <Shield className="size-3.5 text-primary" /> Captain: <span className="text-foreground">{captain.fullName}</span>
-              </span>
-            ) : null}
-            {vice ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1">
-                <Shield className="size-3.5" /> Vice-captain: <span className="text-foreground">{vice.fullName}</span>
-              </span>
-            ) : null}
-            {t.ownerName ? <span className="inline-flex items-center rounded-full border border-border px-2.5 py-1">Owner: {t.ownerName}</span> : null}
-          </div>
-          <Card>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Player</TableHead>
-                  <TableHead>Team role</TableHead>
-                  <TableHead>Playing role</TableHead>
-                  <TableHead className="hidden md:table-cell">Style</TableHead>
-                  <TableHead className="hidden sm:table-cell">#</TableHead>
-                  <TableHead className="hidden lg:table-cell">Availability</TableHead>
-                  <TableHead className="text-right">Rating</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {t.members.map((m) => (
-                  <TableRow key={m.userId}>
-                    <TableCell>
-                      <Link href={`/players/${m.userId}`} className="flex items-center gap-2 hover:underline">
-                        <Avatar name={m.fullName} src={m.avatarUrl} size="sm" />
-                        <span>
-                          <span className="block font-medium">{m.displayName ?? m.fullName}</span>
-                          {m.city ? <span className="block text-xs text-muted-foreground">{m.city}</span> : null}
-                        </span>
-                      </Link>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={MANAGER_ROLES.includes(m.role) ? "secondary" : "outline"}>{humanize(m.role)}</Badge>
-                    </TableCell>
-                    <TableCell className="text-sm">{m.playingRole ? humanize(m.playingRole) : m.primaryRole ? humanize(m.primaryRole) : "—"}</TableCell>
-                    <TableCell className="hidden text-xs text-muted-foreground md:table-cell">
-                      {m.battingStyle === "left_hand" ? "LHB" : m.battingStyle === "right_hand" ? "RHB" : ""}
-                      {m.bowlingStyle && m.bowlingStyle !== "none" ? ` · ${humanize(m.bowlingStyle)}` : ""}
-                    </TableCell>
-                    <TableCell className="hidden sm:table-cell">{m.jerseyNumber ?? "—"}</TableCell>
-                    <TableCell className="hidden text-sm lg:table-cell">
-                      {humanize(m.availability)}
-                      {m.isAvailableNextMatch === true ? <Badge variant="success" className="ml-2">Next match</Badge> : m.isAvailableNextMatch === false ? <Badge variant="muted" className="ml-2">Unavailable</Badge> : null}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{m.careerRating ? Number(m.careerRating).toFixed(0) : "—"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="analytics" className="mt-4">
-          {analytics.loading && !analytics.data ? <ListSkeleton rows={3} /> : null}
-          {analytics.error ? <ErrorState message={analytics.error} retry={analytics.refetch} /> : null}
-          {analytics.data ? (
-            analytics.data.trend.length || analytics.data.players.length ? (
-              <div className="grid gap-4 lg:grid-cols-2">
-                {analytics.data.trend.length ? (
-                  <>
-                    <Card>
-                      <div className="p-5 pb-2">
-                        <h2 className="font-semibold">Team runs in recent matches</h2>
-                        <p className="mt-1 text-xs text-muted-foreground">Last {analytics.data.trend.length} completed matches</p>
-                      </div>
-                      <div className="h-64 px-2 pb-4">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1, date: formatDate(row.matchDate) }))}>
-                            <CartesianGrid stroke="oklch(1 0 0 / 8%)" vertical={false} />
-                            <XAxis dataKey="index" tick={{ fontSize: 11 }} stroke="currentColor" />
-                            <YAxis tick={{ fontSize: 11 }} stroke="currentColor" width={36} />
-                            <ChartTooltip
-                              contentStyle={{ background: "oklch(0.2 0.02 250)", border: "1px solid oklch(1 0 0 / 12%)", borderRadius: 8, fontSize: 12 }}
-                              labelFormatter={(_, payload) => {
-                                const row = payload?.[0]?.payload as TeamTrendRow & { date: string } | undefined;
-                                return row ? `${row.opponentName} · ${row.date}` : "";
-                              }}
-                            />
-                            <Bar dataKey="battingRuns" name="Runs" fill="var(--primary)" radius={[4, 4, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </Card>
-                    <Card>
-                      <div className="p-5 pb-2">
-                        <h2 className="font-semibold">Wickets in recent matches</h2>
-                        <p className="mt-1 text-xs text-muted-foreground">Team wickets taken, oldest to newest</p>
-                      </div>
-                      <div className="h-64 px-2 pb-4">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1 }))}>
-                            <CartesianGrid stroke="oklch(1 0 0 / 8%)" vertical={false} />
-                            <XAxis dataKey="index" tick={{ fontSize: 11 }} stroke="currentColor" />
-                            <YAxis tick={{ fontSize: 11 }} stroke="currentColor" width={36} />
-                            <ChartTooltip
-                              contentStyle={{ background: "oklch(0.2 0.02 250)", border: "1px solid oklch(1 0 0 / 12%)", borderRadius: 8, fontSize: 12 }}
-                              labelFormatter={(_, payload) => {
-                                const row = payload?.[0]?.payload as TeamTrendRow | undefined;
-                                return row ? `${row.opponentName} · ${formatDate(row.matchDate)}` : "";
-                              }}
-                            />
-                            <Line type="monotone" dataKey="wicketsTaken" name="Wickets" stroke="var(--gold)" strokeWidth={2} dot={{ r: 3, fill: "var(--gold)" }} />
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
-                    </Card>
-                  </>
-                ) : null}
-
-                {analytics.data.players.length ? (
-                  <Card className="lg:col-span-2">
-                    <div className="p-5 pb-3">
-                      <h2 className="font-semibold">Player totals</h2>
-                      <p className="mt-1 text-xs text-muted-foreground">Completed-match performance totals for active squad members</p>
-                    </div>
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Player</TableHead>
-                          <TableHead>Playing role</TableHead>
-                          <TableHead className="text-right">Matches</TableHead>
-                          <TableHead className="text-right">Runs</TableHead>
-                          <TableHead className="text-right">Wickets</TableHead>
-                          <TableHead className="text-right">Catches</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {[...analytics.data.players].sort((a, b) => (b.runs + b.wickets) - (a.runs + a.wickets)).map((player) => (
-                          <TableRow key={player.userId}>
-                            <TableCell>
-                              <Link href={`/players/${player.userId}`} className="font-medium hover:underline">{player.fullName}</Link>
-                            </TableCell>
-                            <TableCell className="text-muted-foreground">{player.playingRole ? humanize(player.playingRole) : "—"}</TableCell>
-                            <TableCell className="text-right tabular-nums">{player.matchesPlayed}</TableCell>
-                            <TableCell className="text-right tabular-nums">{player.runs}</TableCell>
-                            <TableCell className="text-right tabular-nums">{player.wickets}</TableCell>
-                            <TableCell className="text-right tabular-nums">{player.catches}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </Card>
-                ) : null}
-              </div>
-            ) : (
-              <EmptyState icon={BarChart3} title="No team analytics yet" description="Trends and player totals appear after matches are completed and scored." />
-            )
-          ) : null}
-        </TabsContent>
-
-        <TabsContent value="fixtures" className="mt-4">
-          {t.upcomingMatches.length ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {t.upcomingMatches.map((m) => (
-                <MatchCard key={m.id} match={m} />
-              ))}
-            </div>
-          ) : (
-            <EmptyState icon={CalendarClock} title="No upcoming fixtures" description={isManager ? "Schedule a match against another team." : "Check back soon."} action={isManager ? <Button asChild size="sm"><Link href={`/matches/new?teamA=${t.id}`}>Schedule match</Link></Button> : undefined} />
-          )}
-        </TabsContent>
-
-        <TabsContent value="results" className="mt-4">
-          {t.recentMatches.length ? (
-            <div className="grid gap-3 md:grid-cols-2">
-              {t.recentMatches.map((m) => (
-                <MatchCard key={m.id} match={m} />
-              ))}
-            </div>
-          ) : (
-            <EmptyState icon={Trophy} title="No completed matches" description="Results appear here once matches are scored to completion." />
-          )}
-          <div className="mt-3 text-right">
-            <Link href={`/matches?teamId=${t.id}`} className="text-sm text-primary hover:underline">
-              All matches for this team
-            </Link>
-          </div>
-        </TabsContent>
-
-        {isMember ? (
-          <TabsContent value="announcements" className="mt-4">
-            {announcements.loading && !announcements.data ? <ListSkeleton rows={2} /> : null}
-            {announcements.data?.length ? (
-              <div className="grid gap-3">
-                {announcements.data.map((a) => (
-                  <Card key={a.id}>
-                    <CardContent className="p-4">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold">
-                          {a.pinned ? <Badge variant="gold" className="mr-2">Pinned</Badge> : null}
-                          {a.title}
-                        </p>
-                        <span className="text-xs text-muted-foreground">
-                          {a.authorName} · {relativeTime(a.createdAt)}
-                        </span>
-                      </div>
-                      <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{a.body}</p>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ) : announcements.data ? (
-              <EmptyState icon={Megaphone} title="No announcements yet" description={isManager ? "Post selection news, training times or match-day logistics from the management page." : "Your captain hasn't posted anything yet."} action={isManager ? <Button asChild size="sm" variant="secondary"><Link href={`/teams/${t.id}/manage#announcements`}>Post announcement</Link></Button> : undefined} />
-            ) : null}
-          </TabsContent>
-        ) : null}
-      </Tabs>
-
-      <Dialog open={joinOpen} onOpenChange={setJoinOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Ask to join {t.name}</DialogTitle>
-            <DialogDescription>The team&apos;s captain and managers will be notified and can approve your request.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-4">
-            <Field label="Preferred playing role">
-              <NativeSelect value={joinRole} onChange={(e) => setJoinRole(e.target.value)}>
-                <option value="">Not specified</option>
-                {PlayingRole.options.map((r) => (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <UserPlus className="size-4" /> Invite players
+        </CardTitle>
+        <CardDescription>Search registered players or invite by e-mail. Invitations expire after 14 days.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="Team role">
+            <NativeSelect value={role} onChange={(e) => setRole(e.target.value)}>
+              {TeamMemberRole.options
+                .filter((r) => r !== "owner")
+                .map((r) => (
                   <option key={r} value={r}>
                     {humanize(r)}
                   </option>
                 ))}
-              </NativeSelect>
-            </Field>
-            <Field label="Message" hint="Optional — availability, experience, how you heard about the team">
-              <Textarea rows={3} value={joinMsg} onChange={(e) => setJoinMsg(e.target.value)} maxLength={500} />
-            </Field>
-            <Button onClick={requestJoin} loading={busy}>
-              Send request
-            </Button>
+            </NativeSelect>
+          </Field>
+          <Field label="Playing role">
+            <NativeSelect value={playingRole} onChange={(e) => setPlayingRole(e.target.value)}>
+              <option value="">Not specified</option>
+              {PlayingRole.options.map((r) => (
+                <option key={r} value={r}>
+                  {humanize(r)}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="Message" hint="Optional">
+            <Input value={message} onChange={(e) => setMessage(e.target.value)} maxLength={500} placeholder="Come play Sundays with us" />
+          </Field>
+        </div>
+        <div className="flex gap-2">
+          <Button size="sm" variant={mode === "search" ? "secondary" : "outline"} onClick={() => setMode("search")}>
+            <Search /> Player directory
+          </Button>
+          <Button size="sm" variant={mode === "email" ? "secondary" : "outline"} onClick={() => setMode("email")}>
+            <Mail /> By e-mail
+          </Button>
+        </div>
+        {mode === "search" ? (
+          <div className="flex flex-col gap-2">
+            <Input placeholder="Search players by name" value={q} onChange={(e) => setQ(e.target.value)} />
+            {results.loading ? <p className="text-xs text-muted-foreground">Searching…</p> : null}
+            {results.data?.length ? (
+              <ul className="divide-y divide-border rounded-lg border border-border">
+                {results.data.map((p) => (
+                  <li key={p.userId} className="flex items-center justify-between gap-3 p-2.5">
+                    <div className="flex items-center gap-2">
+                      <Avatar name={p.displayName} src={p.photoUrl ?? p.avatarUrl} size="sm" />
+                      <div>
+                        <p className="text-sm font-medium">{p.displayName}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {humanize(p.primaryRole)} · {humanize(p.skillLevel)}
+                          {p.city ? ` · ${p.city}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    <Button size="sm" variant="secondary" loading={busy === p.userId} onClick={() => invite({ userId: p.userId }, p.displayName)}>
+                      Invite
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : dq.length >= 2 && results.data ? (
+              <p className="text-xs text-muted-foreground">No searchable players match “{dq}”. Try inviting by e-mail.</p>
+            ) : null}
           </div>
-        </DialogContent>
-      </Dialog>
+        ) : (
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (email) void invite({ email: email.trim().toLowerCase() }, email);
+            }}
+          >
+            <Input type="email" required placeholder="player@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Button type="submit" loading={busy === email}>
+              Send invite
+            </Button>
+          </form>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
 
-      <p className="text-xs text-muted-foreground">
-        Team created {formatDateTime(t.createdAt)}. Team statistics are derived from matches scored on the platform.{" "}
-        {!isMember && !user ? (
-          <>
-            <Link href="/auth/register" className="underline">
-              Create an account
-            </Link>{" "}
-            to request to join.
-          </>
-        ) : null}
-      </p>
+export default function ManageTeamPage() {
+  const { id } = useParams<{ id: string }>();
+  const sp = useSearchParams();
+  const router = useRouter();
+  const { user } = useAuth();
+  const team = useApi<TeamDetail>(`/teams/${id}`);
+  const t = team.data;
+  const isManager = Boolean(t?.viewerMembership && MANAGER_ROLES.includes(t.viewerMembership.role));
+  const isOwner = t?.viewerMembership?.role === "owner";
+  const invitations = useApi<Invitation[]>(isManager ? `/teams/${id}/invitations` : null);
+  const requests = useApi<JoinRequest[]>(isManager ? `/teams/${id}/join-requests` : null);
+  const announcements = useApi<Announcement[]>(isManager ? `/teams/${id}/announcements` : null);
+  const [annTitle, setAnnTitle] = React.useState("");
+  const [annBody, setAnnBody] = React.useState("");
+  const [annPinned, setAnnPinned] = React.useState(false);
+  const [posting, setPosting] = React.useState(false);
+  const [transferTo, setTransferTo] = React.useState("");
+
+  const act = async (fn: () => Promise<unknown>, ok: string, after?: () => void) => {
+    try {
+      await fn();
+      toast.success(ok);
+      after?.();
+    } catch (err) {
+      toast.error(errorMessage(err));
+    }
+  };
+
+  const updateMember = (m: TeamMember, patch: Record<string, unknown>) => act(() => api.patch(`/teams/${id}/members/${m.userId}`, patch), `${m.fullName} updated`, team.refetch);
+  const removeMember = (m: TeamMember) => {
+    if (!confirm(`Remove ${m.fullName} from the team?`)) return;
+    void act(() => api.delete(`/teams/${id}/members/${m.userId}`), `${m.fullName} removed`, team.refetch);
+  };
+
+  const postAnnouncement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPosting(true);
+    await act(() => api.post(`/teams/${id}/announcements`, { title: annTitle, body: annBody, pinned: annPinned }), "Announcement posted to all members", () => {
+      setAnnTitle("");
+      setAnnBody("");
+      setAnnPinned(false);
+      void announcements.refetch();
+    });
+    setPosting(false);
+  };
+
+  if (team.error) return <ErrorState message={team.error} retry={team.refetch} />;
+  if (!t) return <ListSkeleton rows={5} />;
+  if (!isManager)
+    return (
+      <EmptyState
+        icon={AlertTriangle}
+        title="Managers only"
+        description="Only the owner, captain, vice-captain or a manager can manage this team."
+        action={
+          <Button asChild size="sm" variant="secondary">
+            <Link href={`/teams/${id}`}>Back to team</Link>
+          </Button>
+        }
+      />
+    );
+
+  const pendingInvites = invitations.data?.filter((i) => i.status === "pending") ?? [];
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow={
+          <Link href={`/teams/${id}`} className="hover:underline">
+            ← {t.name}
+          </Link>
+        }
+        title="Manage team"
+        description={`${t.members.length} active members · ${pendingInvites.length} pending invitation${pendingInvites.length === 1 ? "" : "s"} · ${requests.data?.length ?? 0} join request${(requests.data?.length ?? 0) === 1 ? "" : "s"}`}
+        actions={
+          <Button asChild>
+            <Link href={`/matches/new?teamA=${id}`}>Schedule match</Link>
+          </Button>
+        }
+      />
+      {sp.get("welcome") ? <Notice tone="success" title="Your team is live">Invite your squad below. Each invited player gets a notification (and an e-mail once e-mail delivery is configured).</Notice> : null}
+
+      <Tabs defaultValue={typeof window !== "undefined" && window.location.hash === "#announcements" ? "announcements" : "squad"}>
+        <TabsList>
+          <TabsTrigger value="squad">
+            <Users className="size-4" /> Squad & invitations
+          </TabsTrigger>
+          <TabsTrigger value="requests">
+            Join requests {requests.data?.length ? <Badge variant="live" className="ml-1">{requests.data.length}</Badge> : null}
+          </TabsTrigger>
+          <TabsTrigger value="announcements">
+            <Megaphone className="size-4" /> Announcements
+          </TabsTrigger>
+          <TabsTrigger value="settings">
+            <Settings2 className="size-4" /> Settings
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="squad" className="mt-4 flex flex-col gap-6">
+          <InvitePanel teamId={id} onDone={() => void invitations.refetch()} />
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Active members</CardTitle>
+              <CardDescription>Set team roles (captain, vice-captain, manager), playing roles and jersey numbers. Ownership is transferred in Settings.</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <ul className="divide-y divide-border">
+                {t.members.map((m) => {
+                  const self = m.userId === user?.id;
+                  const ownerRow = m.role === "owner";
+                  return (
+                    <li key={m.userId} className="grid gap-3 p-3 sm:grid-cols-[1fr_auto_auto_auto_auto] sm:items-center">
+                      <div className="flex items-center gap-2">
+                        <Avatar name={m.fullName} src={m.avatarUrl} size="sm" />
+                        <div>
+                          <p className="text-sm font-medium">
+                            {m.fullName}
+                            {self ? <span className="ml-1 text-xs text-muted-foreground">(you)</span> : null}
+                          </p>
+                          <p className="text-xs text-muted-foreground">Joined {relativeTime(m.joinedAt)}</p>
+                        </div>
+                      </div>
+                      <NativeSelect className="h-9 w-40" value={m.role} disabled={ownerRow || !isOwner && m.role === "captain" && !self} onChange={(e) => updateMember(m, { role: e.target.value })} aria-label="Team role">
+                        {ownerRow ? <option value="owner">Owner</option> : null}
+                        {TeamMemberRole.options
+                          .filter((r) => r !== "owner")
+                          .map((r) => (
+                            <option key={r} value={r}>
+                              {humanize(r)}
+                            </option>
+                          ))}
+                      </NativeSelect>
+                      <NativeSelect className="h-9 w-40" value={m.playingRole ?? ""} onChange={(e) => updateMember(m, { playingRole: e.target.value || null })} aria-label="Playing role">
+                        <option value="">Playing role…</option>
+                        {PlayingRole.options.map((r) => (
+                          <option key={r} value={r}>
+                            {humanize(r)}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      <Input className="h-9 w-20" type="number" min={0} max={999} placeholder="#" defaultValue={m.jerseyNumber ?? ""} onBlur={(e) => { const v = e.target.value === "" ? null : Number(e.target.value); if (v !== m.jerseyNumber) void updateMember(m, { jerseyNumber: v }); }} aria-label="Jersey number" />
+                      <Button size="icon-sm" variant="ghost" disabled={ownerRow} onClick={() => removeMember(m)} aria-label={`Remove ${m.fullName}`}>
+                        <Trash2 className="size-4" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Invitations</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0">
+              {invitations.loading && !invitations.data ? <ListSkeleton rows={2} className="p-3" /> : null}
+              {invitations.data?.length ? (
+                <ul className="divide-y divide-border">
+                  {invitations.data.map((i) => (
+                    <li key={i.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
+                      <div>
+                        <p className="font-medium">{i.invitedName ?? i.invitedEmail}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {humanize(i.role)}
+                          {i.playingRole ? ` · ${humanize(i.playingRole)}` : ""} · by {i.invitedByName} · {relativeTime(i.createdAt)}
+                          {i.status === "pending" ? ` · expires ${relativeTime(i.expiresAt)}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={i.status === "pending" ? "warning" : i.status === "accepted" ? "success" : "muted"}>{humanize(i.status)}</Badge>
+                        {i.status === "pending" ? (
+                          <>
+                            <Button size="sm" variant="ghost" onClick={() => { void navigator.clipboard.writeText(`${window.location.origin}/invitations/${i.token}`); toast.success("Invitation link copied"); }}>
+                              Copy link
+                            </Button>
+                            <Button size="icon-sm" variant="ghost" aria-label="Revoke" onClick={() => act(() => api.delete(`/teams/${id}/invitations/${i.id}`), "Invitation revoked", invitations.refetch)}>
+                              <X className="size-4" />
+                            </Button>
+                          </>
+                        ) : null}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : invitations.data ? (
+                <p className="p-4 text-sm text-muted-foreground">No invitations sent yet.</p>
+              ) : null}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="requests" className="mt-4">
+          {requests.loading && !requests.data ? <ListSkeleton rows={2} /> : null}
+          {requests.data?.length ? (
+            <div className="grid gap-3 md:grid-cols-2">
+              {requests.data.map((r) => (
+                <Card key={r.id}>
+                  <CardContent className="flex flex-col gap-3 p-4">
+                    <div className="flex items-center gap-3">
+                      <Avatar name={r.fullName} src={r.avatarUrl} />
+                      <div>
+                        <Link href={`/players/${r.userId}`} className="font-medium hover:underline">
+                          {r.fullName}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {[r.primaryRole && humanize(r.primaryRole), r.skillLevel && humanize(r.skillLevel), r.city].filter(Boolean).join(" · ")}
+                          {r.careerRating ? ` · rating ${Number(r.careerRating).toFixed(0)}` : ""}
+                        </p>
+                      </div>
+                    </div>
+                    {r.message ? <p className="text-sm text-muted-foreground">“{r.message}”</p> : null}
+                    <p className="text-xs text-muted-foreground">
+                      Wants to play as {r.playingRole ? humanize(r.playingRole) : "any role"} · {relativeTime(r.createdAt)}
+                    </p>
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => act(() => api.post(`/teams/${id}/join-requests/${r.id}/decide`, { decision: "accepted" }), `${r.fullName} joined the team`, () => { void requests.refetch(); void team.refetch(); })}>
+                        <Check /> Approve
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => act(() => api.post(`/teams/${id}/join-requests/${r.id}/decide`, { decision: "declined" }), "Request declined", requests.refetch)}>
+                        Decline
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+          ) : requests.data ? (
+            <EmptyState title="No pending join requests" description={t.isRecruiting ? "Your team is marked as recruiting, so players can find you in the directory." : "Turn on “Open to new players” in Settings to receive requests."} />
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="announcements" className="mt-4 flex flex-col gap-6" id="announcements">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Post an announcement</CardTitle>
+              <CardDescription>Every active member receives a notification.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={postAnnouncement} className="flex flex-col gap-3">
+                <Field label="Title" required>
+                  <Input value={annTitle} onChange={(e) => setAnnTitle(e.target.value)} required minLength={2} maxLength={120} />
+                </Field>
+                <Field label="Message" required>
+                  <Textarea rows={4} value={annBody} onChange={(e) => setAnnBody(e.target.value)} required maxLength={4000} />
+                </Field>
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox checked={annPinned} onCheckedChange={(v) => setAnnPinned(v === true)} /> Pin to the top
+                </label>
+                <Button type="submit" className="self-start" loading={posting}>
+                  Post announcement
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+          {announcements.data?.length ? (
+            <ul className="grid gap-3">
+              {announcements.data.map((a) => (
+                <li key={a.id} className="flex items-start justify-between gap-3 rounded-xl border border-border bg-card p-4">
+                  <div>
+                    <p className="font-semibold">
+                      {a.pinned ? <Badge variant="gold" className="mr-2">Pinned</Badge> : null}
+                      {a.title}
+                    </p>
+                    <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{a.body}</p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {a.authorName} · {relativeTime(a.createdAt)}
+                    </p>
+                  </div>
+                  <Button size="icon-sm" variant="ghost" aria-label="Delete announcement" onClick={() => act(() => api.delete(`/teams/${id}/announcements/${a.id}`), "Announcement deleted", announcements.refetch)}>
+                    <Trash2 className="size-4" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </TabsContent>
+
+        <TabsContent value="settings" className="mt-4 flex flex-col gap-6">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Team details</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <TeamForm team={t} onSaved={() => void team.refetch()} />
+            </CardContent>
+          </Card>
+          {isOwner ? (
+            <Card className="border-amber-500/30">
+              <CardHeader>
+                <CardTitle className="text-base">Ownership & lifecycle</CardTitle>
+                <CardDescription>Only the owner can transfer ownership or deactivate the team. Match history is always retained.</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-end gap-2">
+                  <Field label="Transfer ownership to" className="min-w-60">
+                    <NativeSelect value={transferTo} onChange={(e) => setTransferTo(e.target.value)}>
+                      <option value="">Choose a member</option>
+                      {t.members
+                        .filter((m) => m.userId !== user?.id)
+                        .map((m) => (
+                          <option key={m.userId} value={m.userId}>
+                            {m.fullName} ({humanize(m.role)})
+                          </option>
+                        ))}
+                    </NativeSelect>
+                  </Field>
+                  <Button variant="outline" disabled={!transferTo} onClick={() => { if (confirm("Transfer ownership? You will become a regular member.")) void act(() => api.post(`/teams/${id}/transfer-ownership`, { userId: transferTo }), "Ownership transferred", () => router.push(`/teams/${id}`)); }}>
+                    Transfer
+                  </Button>
+                </div>
+                <div>
+                  <Button variant="destructive" onClick={() => { if (confirm("Deactivate this team? It will be hidden from directories; matches and statistics are kept.")) void act(() => api.delete(`/teams/${id}`), "Team deactivated", () => router.push("/teams?mine=1")); }}>
+                    Deactivate team
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          ) : null}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
