@@ -322,10 +322,12 @@ export default function TeamPage() {
                       </div>
                       <div className="h-64 px-2 pb-4">
                         <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1, date: formatDate(row.matchDate) }))}>
+                          <BarChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1, date: formatDate(row.matchDate) }))}
+                            margin={{ top: 10, right: 16, left: 24, bottom: 24 }}
+                            >
                             <CartesianGrid stroke="oklch(1 0 0 / 8%)" vertical={false} />
-                            <XAxis dataKey="index" tick={{ fontSize: 11 }} stroke="currentColor" />
-                            <YAxis tick={{ fontSize: 11 }} stroke="currentColor" width={36} />
+                            <XAxis dataKey="index" tick={{ fontSize: 11 }} label={{ value: "Number of Matches", position: "insideBottom", offset: -14 }} stroke="currentColor"/>
+                            <YAxis tick={{ fontSize: 11 }} label={{ value: "Number of Runs", angle: -90, position: "left", offset: 4, style: { textAnchor: "middle" } }} stroke="currentColor" />
                             <ChartTooltip
                               contentStyle={{ background: "oklch(0.2 0.02 250)", border: "1px solid oklch(1 0 0 / 12%)", borderRadius: 8, fontSize: 12 }}
                               labelFormatter={(_, payload) => {
@@ -345,10 +347,12 @@ export default function TeamPage() {
                       </div>
                       <div className="h-64 px-2 pb-4">
                         <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1 }))}>
+                          <LineChart data={analytics.data.trend.map((row, index) => ({ ...row, index: index + 1 }))}
+                            margin={{ top: 10, right: 16, left: 24, bottom: 24 }}
+                            >
                             <CartesianGrid stroke="oklch(1 0 0 / 8%)" vertical={false} />
-                            <XAxis dataKey="index" tick={{ fontSize: 11 }} stroke="currentColor" />
-                            <YAxis tick={{ fontSize: 11 }} stroke="currentColor" width={36} />
+                            <XAxis dataKey="index" tick={{ fontSize: 11 }} label={{ value: "Number of Matches", position: "insideBottom", offset: -14 }} stroke="currentColor" />
+                            <YAxis tick={{ fontSize: 11 }} label={{ value: "Number of Wickets", angle: -90, position: "left", offset: 4, style: { textAnchor: "middle" } }} stroke="currentColor" />
                             <ChartTooltip
                               contentStyle={{ background: "oklch(0.2 0.02 250)", border: "1px solid oklch(1 0 0 / 12%)", borderRadius: 8, fontSize: 12 }}
                               labelFormatter={(_, payload) => {
